@@ -1,0 +1,7 @@
+Ticket ID,Severity,Pending hours,Status
+T001,Low,5,Open
+T002,High,2,Open
+T003,Medium,30,Open
+T004,Low,52,Open
+T005,High,10,Closed
+T006,Medium,12,Open

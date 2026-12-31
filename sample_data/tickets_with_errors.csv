@@ -1,0 +1,16 @@
+Ticket ID,Severity,Pending hours,Status,Notes
+A100,High,6,Open,Valid - High severity
+A101,Medium,48,Open,Valid - exactly 48 hours is High priority
+A102,Low,24,Open,Valid - exactly 24 hours is Medium priority
+,Low,5,Open,Ticket ID is missing
+A103,Urgent,5,Open,Severity is not supported
+A104,Low,-3,Open,Pending hours is negative
+A105,Medium,soon,Open,Pending hours is not a number
+A106,Medium,NaN,Open,Pending hours is not finite
+A107,High,9,Pending,Status is not supported
+A108,,,Open,Two fields are missing
+
+a100,Low,10,Open,Duplicate of A100 (IDs ignore case)
+A104,Low,3,Open,Valid - the earlier A104 row was rejected
+A109,high,70.5,closed,Valid - Closed tickets get no priority
+A110,Low,1.5,Open,Valid - Low priority

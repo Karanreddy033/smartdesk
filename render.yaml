@@ -1,0 +1,94 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+#
+# Render Blueprint: everything SmartDesk needs to run online.
+# Reference: https://render.com/docs/blueprint-spec
+#
+# Every resource uses a free plan. Free PostgreSQL databases EXPIRE 30 DAYS after they
+# are created and are deleted 14 days later, together with their data. To keep the data,
+# change the database plan before then. See "Known limitations" in README.md.
+
+databases:
+  - name: smartdesk-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: "18"
+    databaseName: smartdesk
+    user: smartdesk
+    ipAllowList: [] # reachable only from Render's private network
+
+services:
+  # Backend: FastAPI
+  - type: web
+    name: smartdesk-api
+    runtime: python
+    plan: free
+    region: singapore # the same region as the database, to use the private network
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # Free services cannot use preDeployCommand, so migrations run here. If one fails,
+    # the server does not start and Render keeps the previous version online.
+    startCommand: alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass # deploy only after GitHub Actions succeeds
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: "3.14.10"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: smartdesk-db
+          property: connectionString
+      - key: CORS_ORIGINS # the frontend's public https:// address
+        fromService:
+          type: web
+          name: smartdesk
+          envVarKey: RENDER_EXTERNAL_URL
+      # The free plan has 512 MB of memory, and a 5 MB file needs over 400 MB of it.
+      # 1 MB holds about 40,000 tickets and leaves room for several visitors at once.
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "1"
+
+  # Frontend: React static site
+  - type: web
+    name: smartdesk
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - frontend/**
+        - sample_data/sample_tickets.csv # bundled into the page for the sample download
+    envVars:
+      - key: NODE_VERSION
+        value: "26.15.1"
+      - key: SKIP_INSTALL_DEPS # the build command already installs them
+        value: "true"
+      - key: VITE_API_BASE_URL # the backend's public https:// address
+        fromService:
+          type: web
+          name: smartdesk-api
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: VITE_MAX_UPLOAD_SIZE_MB # keep equal to MAX_UPLOAD_SIZE_MB above
+        value: "1"
+    routes:
+      # Any address without a file of its own opens the dashboard instead of a 404.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      # Built files have a new name whenever they change, so browsers can keep them.
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
