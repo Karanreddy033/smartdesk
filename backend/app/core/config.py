@@ -82,6 +82,10 @@ class Settings(BaseSettings):
                 "APP_ENV=production needs a PostgreSQL DATABASE_URL. Hosting platforms delete "
                 "local files on every deploy, so a SQLite database would be lost"
             )
+        if "cors_origins" not in self.model_fields_set:
+            # Render starts the API before it knows the website's address, and restarts
+            # it once the address is set. Until then, no website is allowed.
+            self.cors_origins = []
         if not all(origin.startswith("https://") for origin in self.cors_origins):
             raise ValueError("APP_ENV=production needs CORS_ORIGINS set to https:// origins")
         return self

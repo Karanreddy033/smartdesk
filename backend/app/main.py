@@ -16,6 +16,8 @@ from app.core.errors import register_error_handlers
 from app.core.middleware import MULTIPART_OVERHEAD_BYTES, RequestSizeLimitMiddleware
 from app.database import create_database_engine, upgrade_database
 
+logger = logging.getLogger(__name__)
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -25,6 +27,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Starlette moves uploads over 1 MB to a temporary file on disk. Raising the
     # threshold above the upload limit keeps every accepted file in memory.
     MultiPartParser.spool_max_size = settings.max_upload_bytes + MULTIPART_OVERHEAD_BYTES
+
+    if not settings.cors_origins:
+        logger.warning("CORS_ORIGINS is not set, so no website can use this API from a browser")
 
     engine = create_database_engine(settings.sqlalchemy_url)
 

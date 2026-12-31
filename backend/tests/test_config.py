@@ -57,6 +57,12 @@ def test_valid_production_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.cors_origins == ["https://smartdesk.example"]
 
 
+def test_production_without_cors_origins_allows_no_website(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert load(monkeypatch, **{**PRODUCTION, "CORS_ORIGINS": ""}).cors_origins == []
+
+
 @pytest.mark.parametrize(
     ("name", "value", "reason"),
     [
@@ -64,7 +70,6 @@ def test_valid_production_settings(monkeypatch: pytest.MonkeyPatch) -> None:
         ("DATABASE_URL", "sqlite:///./data/smartdesk.db", "needs a PostgreSQL DATABASE_URL"),
         ("DATABASE_URL", "mysql://user:s3cret@db/app", "must start with sqlite:// or postgresql://"),
         ("DATABASE_URL", "user:s3cret@db/app", "not a valid database URL"),
-        ("CORS_ORIGINS", "", "needs CORS_ORIGINS set to https://"),
         ("CORS_ORIGINS", "http://smartdesk.example", "needs CORS_ORIGINS set to https://"),
         ("CORS_ORIGINS", "*", "exact origins"),
         ("CORS_ORIGINS", "https://*.example", "wildcard"),

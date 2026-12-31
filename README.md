@@ -508,7 +508,8 @@ free plans.
 4. Review the list. It should show one database, one web service and one static site, all free.
 5. Select **Deploy Blueprint**. The first deployment takes a few minutes.
 
-You do not enter any environment variables, and you do not create the database yourself.
+You do not enter any environment variables, and you do not create the database yourself. Render may add a
+short suffix to the names, such as `smartdesk-api-ab12`.
 
 ### How the two addresses are connected
 
@@ -519,6 +520,9 @@ address when it *runs*. Render assigns both when it creates the services, and `r
 |---|---|---|
 | `VITE_API_BASE_URL` | `smartdesk` | The public address of `smartdesk-api` |
 | `CORS_ORIGINS` | `smartdesk-api` | The public address of `smartdesk` |
+
+Because each service needs the other's address, Render creates the API first and adds `CORS_ORIGINS` once the
+website exists. Until then the API runs but refuses requests from every website.
 
 If either is missing or wrong, check it on the service's **Environment** page. After correcting it, redeploy
 that service. The frontend needs a new build, because the address is part of the built files.
