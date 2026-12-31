@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 
+from app import __version__
 from app.core.config import Settings
 from app.main import create_app
 from tests.conftest import SAMPLE_DATA_DIR, Upload
@@ -343,7 +344,7 @@ class TestApplication:
         assert client.get("/api/health").json() == {
             "status": "ok",
             "database": "ok",
-            "version": "1.0.0",
+            "version": __version__,
         }
 
     def test_api_address_opens_the_documentation(self, client: TestClient) -> None:
@@ -388,6 +389,7 @@ class TestApplication:
         assert_error(response, 500, "internal_error")
         assert "imports" not in response.text
         assert "sql" not in response.text.lower()
+        assert_error(client.get("/api/health"), 503, "database_unavailable")
 
     def test_failed_save_leaves_nothing_behind(
         self,

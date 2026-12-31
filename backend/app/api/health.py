@@ -24,6 +24,6 @@ def read_health(session: SessionDep) -> HealthResponse:
     try:
         import_repository.check_connection(session)
     except SQLAlchemyError as exc:
-        logger.error("Health check failed", exc_info=exc)
+        logger.error("Health check failed (%s)", type(exc).__name__)
         raise DatabaseUnavailableError("The database is not available.") from exc
     return HealthResponse(status="ok", database="ok", version=__version__)

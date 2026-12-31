@@ -54,6 +54,19 @@ def test_migrations_can_be_reversed(engine: Engine) -> None:
     assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
 
 
+def test_incomplete_legacy_database_is_not_stamped(engine: Engine) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE imports (id INTEGER PRIMARY KEY)"))
+        connection.execute(text("INSERT INTO imports (id) VALUES (42)"))
+
+    with pytest.raises(RuntimeError, match="Incomplete SmartDesk schema"):
+        upgrade_database(engine)
+
+    assert current_revision(engine) is None
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT id FROM imports")) == 42
+
+
 def test_database_from_before_alembic_keeps_its_records(
     engine: Engine, settings: Settings, sample_csv: bytes
 ) -> None:

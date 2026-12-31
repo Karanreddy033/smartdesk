@@ -1,11 +1,14 @@
 """Settings, especially the mistakes that must stop a production deployment."""
 
+from secrets import token_hex
+
 import pytest
 from pydantic import ValidationError
 
 from app.core.config import BACKEND_DIR, Settings
 
-POSTGRES_URL = "postgresql://user:s3cret@db.example:5432/smartdesk"
+PASSWORD = token_hex(16)
+POSTGRES_URL = f"postgresql://user:{PASSWORD}@db.example:5432/smartdesk"
 PRODUCTION = {
     "APP_ENV": "production",
     "DATABASE_URL": POSTGRES_URL,
@@ -36,11 +39,11 @@ def test_development_uses_the_local_sqlite_file(monkeypatch: pytest.MonkeyPatch)
 def test_postgresql_urls_use_the_psycopg_driver(
     monkeypatch: pytest.MonkeyPatch, scheme: str
 ) -> None:
-    url = load(monkeypatch, DATABASE_URL=f"{scheme}://user:s3cret@db:5432/app").sqlalchemy_url
+    url = load(monkeypatch, DATABASE_URL=f"{scheme}://user:{PASSWORD}@db:5432/app").sqlalchemy_url
 
     assert url.drivername == "postgresql+psycopg"
     assert (url.username, url.password, url.host, url.port, url.database) == (
-        "user", "s3cret", "db", 5432, "app",
+        "user", PASSWORD, "db", 5432, "app",
     )
 
 
@@ -68,13 +71,17 @@ def test_production_without_cors_origins_allows_no_website(
     [
         ("DATABASE_URL", "", "needs a PostgreSQL DATABASE_URL"),
         ("DATABASE_URL", "sqlite:///./data/smartdesk.db", "needs a PostgreSQL DATABASE_URL"),
-        ("DATABASE_URL", "mysql://user:s3cret@db/app", "must start with sqlite:// or postgresql://"),
-        ("DATABASE_URL", "user:s3cret@db/app", "not a valid database URL"),
+        ("DATABASE_URL", f"mysql://user:{PASSWORD}@db/app", "must start with sqlite:// or postgresql://"),
+        ("DATABASE_URL", f"user:{PASSWORD}@db/app", "not a valid database URL"),
         ("CORS_ORIGINS", "http://smartdesk.example", "needs CORS_ORIGINS set to https://"),
         ("CORS_ORIGINS", "*", "exact origins"),
         ("CORS_ORIGINS", "https://*.example", "wildcard"),
         ("CORS_ORIGINS", "https://smartdesk.example/app", "exact origins"),
         ("CORS_ORIGINS", "smartdesk.example", "exact origins"),
+        ("CORS_ORIGINS", "https://user@smartdesk.example", "exact origins"),
+        ("CORS_ORIGINS", "https://bad site.example", "exact origins"),
+        ("CORS_ORIGINS", "https://smartdesk.example:0", "invalid port"),
+        ("DATABASE_URL", f"postgresql://user:{PASSWORD}@db:bad/app", "not a valid database URL"),
     ],
 )
 def test_unsafe_production_settings_are_refused(
@@ -83,10 +90,10 @@ def test_unsafe_production_settings_are_refused(
     with pytest.raises(ValidationError, match=reason) as error:
         load(monkeypatch, **{**PRODUCTION, name: value})
 
-    assert "s3cret" not in str(error.value)
+    assert PASSWORD not in str(error.value)
 
 
 def test_database_password_is_not_printed(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = load(monkeypatch, **PRODUCTION)
 
-    assert "s3cret" not in f"{settings!r} {settings.sqlalchemy_url}"
+    assert PASSWORD not in f"{settings!r} {settings.sqlalchemy_url}"

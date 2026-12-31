@@ -6,10 +6,16 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, import.meta.dirname, 'VITE_');
 
-  // A static site has no server to forward /api, so without this address the page
-  // would build successfully and then fail for every visitor. Render sets RENDER.
-  if (command === 'build' && process.env.RENDER && !env.VITE_API_BASE_URL?.startsWith('https://')) {
-    throw new Error('Set VITE_API_BASE_URL to the https:// address of the SmartDesk API.');
+  // Development uses the proxy. Render must build with an exact public HTTPS origin.
+  if (command === 'build' && (process.env.RENDER || env.VITE_API_BASE_URL)) {
+    const value = (env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+    const url = URL.parse(value);
+    if (
+      !url || url.protocol !== 'https:' || url.origin !== value ||
+      /^(localhost|.*\.localhost|127\..*|0\.0\.0\.0|\[::1\])$/.test(url.hostname)
+    ) {
+      throw new Error('Set VITE_API_BASE_URL to the public HTTPS origin without credentials or a path.');
+    }
   }
 
   return {

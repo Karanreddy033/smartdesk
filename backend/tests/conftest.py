@@ -1,18 +1,15 @@
-"""Shared fixtures.
-
-Tests use a temporary SQLite database. Set TEST_DATABASE_URL to run the same tests
-against PostgreSQL. Everything in that database is deleted, so its name must
-contain "test".
-"""
+"""Temporary SQLite files or a private, per-test PostgreSQL schema."""
 
 import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlalchemy import create_engine, make_url, text
+from sqlalchemy import create_engine, make_url
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.core.config import Settings
 from app.main import create_app
@@ -23,20 +20,32 @@ Upload = Callable[..., Response]
 
 
 @pytest.fixture
-def database_url(tmp_path: Path) -> str:
-    """The address of an empty database."""
-    url = os.environ.get("TEST_DATABASE_URL")
-    if not url:
-        return f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
+def database_url(tmp_path: Path) -> Iterator[str]:
+    """Never reset public or reuse another test's data."""
+    value = os.environ.get("TEST_DATABASE_URL")
+    if not value:
+        yield f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
+        return
 
-    if "test" not in (make_url(url).database or ""):
-        pytest.exit("TEST_DATABASE_URL must name a database that contains 'test'.")
-    engine = create_engine(make_url(url).set(drivername="postgresql+psycopg"))
-    with engine.begin() as connection:
-        connection.execute(text("DROP SCHEMA public CASCADE"))
-        connection.execute(text("CREATE SCHEMA public"))
-    engine.dispose()
-    return url
+    url = make_url(value)
+    if url.get_backend_name() not in {"postgres", "postgresql"} or not (
+        url.database or ""
+    ).endswith("_test"):
+        pytest.exit("TEST_DATABASE_URL must point to a PostgreSQL database ending in _test.")
+    url = url.set(drivername="postgresql+psycopg")
+    schema = "smartdesk_test_" + uuid4().hex
+    engine = create_engine(url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(CreateSchema(schema))
+        try:
+            scoped = url.update_query_dict({"options": f"-csearch_path={schema}"})
+            yield scoped.render_as_string(hide_password=False)
+        finally:
+            with engine.begin() as connection:
+                connection.execute(DropSchema(schema, cascade=True))
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture

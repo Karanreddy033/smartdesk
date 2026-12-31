@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import insert, select, text
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.models import ImportRecord, Ticket, TicketStatus, ValidationError
@@ -100,4 +100,10 @@ def find_rejected_rows(session: Session, import_id: int) -> list[RejectedRow]:
 
 
 def check_connection(session: Session) -> None:
-    session.execute(text("SELECT 1"))
+    # Test access to the migrated schema without reading or returning any ticket data.
+    session.execute(
+        select(ImportRecord.id)
+        .outerjoin(Ticket, Ticket.import_id == ImportRecord.id)
+        .outerjoin(ValidationError, ValidationError.import_id == ImportRecord.id)
+        .limit(0)
+    )

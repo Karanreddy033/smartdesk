@@ -27,6 +27,7 @@ def create_database_engine(url: URL) -> Engine:
         # Managed databases restart for maintenance. Testing a pooled connection
         # before use replaces a dead one instead of failing the request.
         pool_pre_ping=True,
+        hide_parameters=True,
         connect_args={"connect_timeout": _CONNECT_TIMEOUT_SECONDS},
     )
 

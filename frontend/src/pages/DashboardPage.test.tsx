@@ -220,6 +220,7 @@ describe('downloads', () => {
       'GET /api/imports/2/export': () =>
         new Response('csv', {
           headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
             'Content-Disposition': 'attachment; filename="smartdesk-import-2-prioritized.csv"',
           },
         }),

@@ -20,6 +20,7 @@ services:
   # Backend: FastAPI
   - type: web
     name: smartdesk-api
+    branch: main
     runtime: python
     plan: free
     region: singapore # the same region as the database, to use the private network
@@ -52,6 +53,7 @@ services:
   # Frontend: React static site
   - type: web
     name: smartdesk
+    branch: main
     runtime: static
     rootDir: frontend
     buildCommand: npm ci && npm run build

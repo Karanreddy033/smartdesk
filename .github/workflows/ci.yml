@@ -22,25 +22,16 @@ jobs:
       run:
         working-directory: backend
 
-    services:
-      postgres:
-        image: postgres:18-alpine # the version set in render.yaml
-        env:
-          POSTGRES_USER: smartdesk
-          POSTGRES_PASSWORD: ci-only # exists only while this job runs
-          POSTGRES_DB: smartdesk_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U smartdesk"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: smartdesk
+      PGDATABASE: smartdesk_test
 
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.14"
+          python-version: "3.14.10"
           cache: pip
           cache-dependency-path: backend/requirements*.txt
 
@@ -50,21 +41,33 @@ jobs:
       - name: Test with SQLite
         run: python -m pytest
 
+      - name: Start disposable PostgreSQL 18
+        run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "PGPASSWORD=$POSTGRES_PASSWORD" >> "$GITHUB_ENV"
+          docker run --detach --rm --name smartdesk-ci \
+            -e POSTGRES_PASSWORD -e POSTGRES_USER="$PGUSER" -e POSTGRES_DB="$PGDATABASE" \
+            -p 127.0.0.1:5432:5432 postgres:18-alpine
+          timeout 60 bash -c 'until docker exec smartdesk-ci pg_isready -h 127.0.0.1 -U "$PGUSER" -d "$PGDATABASE"; do sleep 1; done'
+
       - name: Test with PostgreSQL
         env:
-          TEST_DATABASE_URL: postgresql://smartdesk:ci-only@localhost:5432/smartdesk_test
+          TEST_DATABASE_URL: postgresql:///smartdesk_test
         run: python -m pytest
 
       - name: Start in production mode
         env:
           APP_ENV: production
-          DATABASE_URL: postgresql://smartdesk:ci-only@localhost:5432/smartdesk_test
+          DATABASE_URL: postgresql:///smartdesk_test
+          PORT: "8000"
           CORS_ORIGINS: https://smartdesk.example
         run: |
           alembic upgrade head
-          uvicorn app.main:app --host 0.0.0.0 --port 8000 &
+          uvicorn app.main:app --host 0.0.0.0 --port "$PORT" &
+          trap 'kill "$!"' EXIT
           curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused \
-            http://127.0.0.1:8000/api/health
+            "http://127.0.0.1:$PORT/api/health"
 
   frontend:
     name: Frontend tests and build
@@ -78,7 +81,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "26"
+          node-version: "26.15.1"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -90,7 +93,9 @@ jobs:
 
       - name: Build for production
         env:
+          RENDER: "true"
           VITE_API_BASE_URL: https://smartdesk-api.example
+          VITE_MAX_UPLOAD_SIZE_MB: "1"
         run: npm run build
 
       - name: Check that the build has no localhost addresses

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { errorResponse, jsonResponse, stubApi } from '../test/fakeApi';
 import { SERVER_UNAVAILABLE_MESSAGE, apiJson } from './apiClient';
+import { exportImport } from './importsApi';
+
+it('does not download an HTML fallback as a successful CSV export', async () => {
+  stubApi({ 'GET /api/imports/1/export': () => new Response('<!doctype html>') });
+  await expect(exportImport(1)).rejects.toThrow(SERVER_UNAVAILABLE_MESSAGE);
+});
 
 describe('apiJson', () => {
   it('returns the response body', async () => {

@@ -20,7 +20,7 @@ made-up ticket data only.
 - [Installation and local development](#installation-and-local-development) · [Running the tests](#running-the-tests)
 - [Ticket prioritization algorithm](#ticket-prioritization-algorithm) · [CSV input format](#csv-input-format) · [Validation and error handling](#validation-and-error-handling)
 - [Architecture](#architecture) · [Database design](#database-design) · [API endpoints](#api-endpoints)
-- [Environment variables](#environment-variables)
+- [Environment variables](#environment-variables) · [Transfer SQLite history](#copying-an-existing-sqlite-history-to-postgresql) · [Live checks](#test-the-live-site)
 - [Deploying SmartDesk to GitHub and Render](#deploying-smartdesk-to-github-and-render) · [Deployment checklist](#deployment-checklist)
 - [Security](#security) · [Known limitations](#known-limitations)
 
@@ -134,9 +134,43 @@ local start, and by Render at the next deployment. A test fails if the models an
 
 ### Using PostgreSQL locally
 
-This is optional. Set `DATABASE_URL` in `backend/.env` to a PostgreSQL address. To run the backend tests
-against PostgreSQL, set `TEST_DATABASE_URL` instead. **The tests erase that database**, so its name must
-contain `test`.
+Set `DATABASE_URL` in `backend/.env` to the target PostgreSQL URL. Both `postgres://` and
+`postgresql://` select psycopg. The default SQLite file stays in place when you change the URL.
+Alembic manages tables. Changing an address alone does not transfer existing rows.
+
+For the PostgreSQL test suite use `TEST_DATABASE_URL` pointing to a separate database ending
+in `_test`. Its role needs permission to create schemas. Each test creates a unique schema and
+removes only that schema at teardown. Keep production credentials out of test environments.
+
+### Copying an existing SQLite history to PostgreSQL
+
+This is optional. Skip it for an empty local installation. Only transfer fictional data into
+the shared demo. Keep the original local file and a verified backup of the destination.
+
+1. Stop local writers. With Python 3.12+ and the backend environment activated, run the commands
+   below from `backend/`. The first command makes a consistent snapshot of the default local
+   database in a new directory. If you used a different SQLite path, adapt the source first.
+2. Set `DATABASE_URL` privately for the PostgreSQL destination. Confirm the database and access
+   before continuing. See [connection and backup precautions](#protecting-history-on-the-free-plan)
+   for Render. The web service itself always uses the internal connection.
+3. Run the preview. Check the count and only then run the command with `--apply`.
+
+```bash
+python -c "import sqlite3, pathlib; p=pathlib.Path('data/smartdesk.db').resolve(strict=True); d=pathlib.Path('data/transfer'); d.mkdir(); sqlite3.connect(p.as_uri()+'?mode=ro',uri=True).backup(sqlite3.connect(d/'snapshot.db'))"
+python -m alembic upgrade head
+python -m alembic current
+python -m app.transfer_history data/transfer/snapshot.db
+# Only after reviewing the preview
+python -m app.transfer_history data/transfer/snapshot.db --apply
+python -m app.transfer_history data/transfer/snapshot.db
+```
+
+The final preview should report zero pending imports. Reopen earlier results and compare totals,
+priorities and validation reports. Each copied import receives a new destination ID. The tool
+preserves timestamps, filenames, totals, open and closed tickets and rejection details. It opens
+the source read-only, verifies copied rows and commits the batch in one transaction. An exact match
+on filename, timestamp and contents is skipped. A conflict rolls back the batch. Stop and check
+both copies if a conflict occurs. Keep snapshots outside version control.
 
 ## Running the tests
 
@@ -163,11 +197,29 @@ npm run build
 | `backend/tests/test_api.py` | All endpoints against a temporary database, including the sample dataset |
 | `backend/tests/test_middleware.py` | The request size limit |
 | `backend/tests/test_config.py` | Environment variables, and refusing unsafe production settings |
+| `backend/tests/test_transfer_history.py` | Read-only SQLite transfer, retry, rollback and restart |
 | `backend/tests/test_migrations.py` | Migrations match the models, can be reversed, and keep existing records |
 | `frontend/src/**/*.test.ts(x)` | API client, filters, pagination, reports, and the full upload, history and export flows |
 
 GitHub Actions runs all of this on every push to `main` and every pull request, with the backend tests on
 both SQLite and PostgreSQL. See `.github/workflows/ci.yml`.
+
+### Test the live site
+
+With Chrome installed, run the following from `frontend/` in PowerShell. Use your assigned
+origins for a fork. The default check is read-only. The second command **adds two permanent
+fictional imports** and also verifies their results, search, filtering, export and history.
+
+```powershell
+$env:SMARTDESK_SITE_URL = "https://smartdesk-dthk.onrender.com"
+$env:VITE_API_BASE_URL = "https://smartdesk-api-dthk.onrender.com"
+npm run test:live
+npm run test:live -- --upload-samples
+Remove-Item Env:SMARTDESK_SITE_URL, Env:VITE_API_BASE_URL
+```
+
+For Edge set `BROWSER_CHANNEL=msedge`. This uses a separate headless browser session.
+CI runs isolated tests and never posts to the demo.
 
 ## Ticket prioritization algorithm
 
@@ -297,6 +349,7 @@ smartdesk/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py               Application factory
+│   │   ├── transfer_history.py   Optional SQLite history transfer
 │   │   ├── database.py           Engine, sessions, schema upgrades
 │   │   ├── api/                  Routes: HTTP in, HTTP out, no business rules
 │   │   ├── core/                 Settings, error responses, request size limit
@@ -472,116 +525,155 @@ Besides the file errors listed above, the API returns 404 `import_not_found`, 42
 **Locally**, every variable is optional. To change one, copy `.env.example` to `.env` in `backend/` or
 `frontend/`, edit it, and restart that server. Git ignores `.env` files.
 
-**In production**, `render.yaml` sets every variable. Render fills in the database address and both public
+**In production**, [render.yaml](render.yaml) sets the deployment variables. Render fills in the database address and both public
 addresses itself, so nothing secret is stored in the repository. `VITE_` variables become part of the public
 JavaScript and must never hold a secret.
 
 ## Deploying SmartDesk to GitHub and Render
 
-`render.yaml` describes the three parts to Render: the `smartdesk` static site, the `smartdesk-api` web
-service, and the `smartdesk-db` PostgreSQL database. The backend and database run in Singapore. All three use
-free plans.
+The [existing repository](https://github.com/Karanreddy033/smartdesk) is connected to Render.
+For normal updates, use the existing services. **Do not create a second Blueprint or replace
+the database.** The steps for a fresh deployment are included for forks and new workspaces.
 
-> **Free databases are temporary.** Render makes a free PostgreSQL database inaccessible 30 days after it was
-> created, and deletes it with its data 14 days later. To keep the import history, move `smartdesk-db` to a
-> paid plan before then: change its `plan` in `render.yaml` and push. A workspace can have one free database.
+### Updating the existing deployment
 
-### 1. Publish to GitHub
+From the repository root, start with a clean working tree. Pull before editing.
 
-1. Create an empty repository named `smartdesk` at https://github.com/new. Do not add a README, .gitignore
-   or license, because the project already has its files.
-2. In the project folder, run:
+```bash
+git switch main
+git pull --ff-only origin main
+# Make changes and run the tests, then stage only the intended files.
+git add -p
+# Stage any new source files explicitly with git add <path>.
+git diff --cached --check
+git diff --cached --stat
+git commit -m "Describe the change"
+git push origin main
+```
+
+Check the commit on [GitHub Actions](https://github.com/Karanreddy033/smartdesk/actions/workflows/ci.yml).
+A failing job shows the failed step and its logs. Fix it and push again. Once CI passes, compare the
+commit with **Deploys** on each affected Render service.
+
+### 1. Publish a new copy to GitHub
+
+1. Sign into GitHub and [create an empty repository](https://github.com/new) named `smartdesk`.
+   Leave README, license and gitignore unchecked. Skip this step for the existing repository.
+2. From an extracted source folder without a Git history, replace `YOUR_ACCOUNT` below with the owner.
+   Check the staged files before committing. Exclude credentials, databases, backups and build output.
 
    ```bash
    git init -b main
    git add .
-   git status
+   git status --short
+   git diff --cached --stat
    git commit -m "Add SmartDesk"
-   git remote add origin https://github.com/Karanreddy033/smartdesk.git
+   git remote add origin https://github.com/YOUR_ACCOUNT/smartdesk.git
    git push -u origin main
    ```
 
-   Before committing, check that `git status` lists no `.env` file, database file, `node_modules` or `.venv`.
-3. Open the repository on GitHub. You should see `render.yaml`, `backend`, `frontend` and this README.
-4. Open the **Actions** tab and wait until the CI run is green.
+3. In GitHub, verify that `main` is the default branch. Check for the root `render.yaml`,
+   `.github/workflows/ci.yml`, `backend/migrations`, both source folders, the lockfile and `sample_data`.
+   Wait for both jobs to pass under **Actions** before the first deployment.
 
-### 2. Deploy to Render
+### 2. Connect Render and create the Blueprint
 
-1. Sign in at https://dashboard.render.com. If asked, connect your GitHub account and give Render access to
-   the `smartdesk` repository.
-2. Select **New > Blueprint**, then **Connect** next to `smartdesk`.
-3. Give the Blueprint a name and keep the `main` branch.
-4. Review the list. It should show one database, one web service and one static site, all free.
-5. Select **Deploy Blueprint**. The first deployment takes a few minutes.
+1. In the [Render Dashboard](https://dashboard.render.com), choose **New → Blueprint**.
+   Connect GitHub and authorize access to this repository. Choose it through the GitHub integration
+   so Render can see CI results.
+2. Name the Blueprint, choose branch `main` and the root `render.yaml`. Review each proposed resource.
+   Render can append a suffix to service names. The static site uses the global CDN.
+3. Verify these settings before selecting **Deploy Blueprint**. If the free database is unavailable,
+   stop and review the workspace. Do not remove an existing database or accept a paid plan by default.
 
-You do not enter any environment variables, and you do not create the database yourself. Render may add a
-short suffix to the names, such as `smartdesk-api-ab12`.
+| Resource | Location and runtime | Build or configuration | Start or output |
+|---|---|---|---|
+| `smartdesk-db` | Singapore, PostgreSQL 18, Free | Private network, database `smartdesk` | Managed by Render |
+| `smartdesk-api` | Singapore, Python, Free, root `backend` | `pip install -r requirements.txt` | `alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
+| `smartdesk` | Static site, root `frontend` | `npm ci && npm run build` | `dist`, rewrite `/*` to `/index.html` |
 
-### How the two addresses are connected
+### 3. Check deployment order and environment variables
 
-The frontend must know the backend's address when it is *built*, and the backend must know the frontend's
-address when it *runs*. Render assigns both when it creates the services, and `render.yaml` passes them on:
+1. Wait for PostgreSQL to become available. The backend receives `DATABASE_URL` from
+   `fromDatabase.property: connectionString` over Render's internal network. Leave it out of
+   GitHub and the frontend. The Blueprint supplies `APP_ENV=production` and `PYTHON_VERSION`.
+2. The API runs Alembic before Uvicorn. A migration failure stops startup. The health path
+   `/api/health` verifies access to all three tables. If the site has no address yet, the API starts
+   with an empty CORS list and grants no cross-origin access.
+3. The static site needs the API's public HTTPS origin **at build time**. Each service's
+   `fromService` reference reads the other service's `RENDER_EXTERNAL_URL`. Once both addresses
+   exist, inspect **Environment** on each service. Use the exact assigned values, including suffixes.
 
-| Variable | Set on | Filled with |
+| Service | Variable | Value for the current demo |
 |---|---|---|
-| `VITE_API_BASE_URL` | `smartdesk` | The public address of `smartdesk-api` |
-| `CORS_ORIGINS` | `smartdesk-api` | The public address of `smartdesk` |
+| Static site | `VITE_API_BASE_URL` | `https://smartdesk-api-dthk.onrender.com` |
+| Web service | `CORS_ORIGINS` | `https://smartdesk-dthk.onrender.com` |
 
-Because each service needs the other's address, Render creates the API first and adds `CORS_ORIGINS` once the
-website exists. Until then the API runs but refuses requests from every website.
+4. If an address was absent on first creation, sync the Blueprint again after Render assigns both
+   URLs. Rebuild the static site after any API URL change. Redeploy the API after an origin change.
+   For a custom domain, change the relevant `fromService` entry to a literal public HTTPS origin
+   in the Blueprint and review the sync. Omit trailing slashes, paths, `/api` and wildcards.
+5. Open the public URL at the top of the static site's page. Visit the API's
+   [health endpoint](https://smartdesk-api-dthk.onrender.com/api/health) or the corresponding URL
+   on your own deployment. Expect HTTP 200, `status: ok` and `database: ok`. Check the API
+   service's **Logs** for startup errors and its **Deploys** page for build logs.
 
-If either is missing or wrong, check it on the service's **Environment** page. After correcting it, redeploy
-that service. The frontend needs a new build, because the address is part of the built files.
+### Continuous deployment and rollback
 
-If you add a **custom domain**, replace the matching `fromService` block in `render.yaml` with
-`value: https://your-domain.example` and push. Values changed only in the Dashboard are overwritten by the
-next Blueprint sync.
+Both services use `autoDeployTrigger: checksPass` on `main`. Under **Settings → Auto-Deploy**,
+confirm **After CI Checks Pass**. GitHub Actions runs on pushes to `main` and pull requests.
+A push that changes a service's source triggers that service after the checks pass. The frontend
+also watches the downloadable sample CSV. Documentation-only changes can skip deployment.
 
-### 3. Verify the deployment
+- **Manual deployment** — After verifying CI for the intended commit, choose **Deploys → Manual Deploy
+  → Deploy latest commit** on the service. Review environment settings and the build log.
+- **Rollback** — From **Deploys**, select **Rollback** beside a known good deploy and confirm.
+  Verify health, history and export. A dashboard rollback disables automatic deployment for that
+  service. Fix or revert the bad commit in Git and re-enable **After CI Checks Pass** when ready.
+- **Database compatibility** — Rolling back the application does not revert migrations or restore
+  records. Back up before schema changes. Add compatible fields first and postpone removals until
+  older releases no longer depend on them. Never run `alembic downgrade base` on a populated database.
 
-1. In the Render Dashboard, open `smartdesk-api`. Its address is at the top of the page. Add `/api/health` to
-   it; the answer should be `{"status":"ok","database":"ok","version":"1.0.0"}`. The address on its own opens the
-   API documentation.
-2. Open `smartdesk`. The address at the top of that page is the **public website**.
-3. Upload `sample_data/sample_tickets.csv` and compare the result with the [example](#example).
-4. Work through the [checklist](#deployment-checklist).
+See Render's [Blueprint specification](https://render.com/docs/blueprint-spec),
+[deployment controls](https://render.com/docs/deploys) and [rollback guide](https://render.com/docs/rollbacks).
 
-### Continuous deployment
+### Protecting history on the free plan
 
+**Free PostgreSQL expires 30 days after creation.** Data becomes inaccessible at expiry. Render
+deletes the database after a further 14 days unless upgraded. Free databases have no managed backups.
+Check the actual expiration date on the database page and arrange a verified backup **before** expiry.
+An application deploy does not reset that clock. No automatic paid upgrade is configured.
+See [Render's free plan limits](https://render.com/docs/free) and
+[backup instructions](https://render.com/docs/postgresql-backups).
+
+The dashboard CSV contains only prioritized open tickets. For a full backup, use PostgreSQL 18
+client tools against a trusted connection. Use a protected password file or secret manager to
+supply libpq settings. Keep dumps outside the repository and protect them like the database.
+
+```bash
+pg_dump --format=custom --no-owner --no-acl --file=smartdesk.dump
+pg_restore --list smartdesk.dump
+# Use a separate, newly created empty verification database.
+pg_restore --exit-on-error --no-owner --no-acl --dbname=smartdesk_restore_test smartdesk.dump
 ```
-git push ──► GitHub Actions ──► all checks pass ──► Render builds, migrates and deploys
-                      └──► a check fails ──► nothing is deployed
-```
 
-Render redeploys only the part that changed. Before the new backend starts, it applies pending migrations. If
-a migration or the health check fails, the previous version stays online.
-
-- **Logs:** open a service and select **Logs**, or select a deployment on its **Deploys** page.
-- **Deploy manually:** open the service's **Deploys** page and use the **Manual Deploy** menu.
-- **Roll back:** on the **Deploys** page, select **Rollback** next to an earlier successful deployment. Render
-  then turns automatic deployment *off* for that service. Turn it on again in **Settings** after fixing the
-  problem.
-- **Migrations are not rolled back.** Prefer changes that the previous version can live with, such as adding
-  a column, and remove old columns in a later release.
+Confirm the selected host and database before each operation. Check all three row counts and reopen
+a known import on the restored copy. The Blueprint disables external database access. If an operator
+needs to connect from a workstation, temporarily allow only its public IP as a single-host CIDR in
+the database's **Networking** settings, use the external hostname with TLS, and restore the empty
+allow list immediately afterward. Never open access to all IPs. See [Render connection settings](https://render.com/docs/postgresql-creating-connecting).
 
 ### Deployment checklist
 
-Before publishing:
-
-- [ ] Backend tests, frontend tests and `npm run build` pass locally
-- [ ] `git status` lists no `.env` files, databases or passwords
-
-After deploying:
-
-- [ ] The GitHub Actions run on `main` is green
-- [ ] `/api/health` answers with status 200 and `"database":"ok"`
-- [ ] The website opens over `https://` and shows the public demo notice
-- [ ] Uploading `sample_tickets.csv` gives 6 valid, 5 Open, 1 Closed, 2 High, 1 Medium and 2 Low
-- [ ] Uploading `tickets_with_errors.csv` lists 8 rejected rows
-- [ ] **Export prioritized CSV** downloads the tickets in the same order
-- [ ] After refreshing the page, the history is still there and an earlier import can be reopened
-- [ ] After **Manual Deploy** on `smartdesk-api`, the history is still there
-- [ ] A reminder is set for the free database's 30-day limit
+- [ ] Review staged files and run both test suites, type checking and a production build.
+- [ ] Check that GitHub Actions succeeded for the intended commit and each changed service deployed it.
+- [ ] Confirm the database is PostgreSQL, migrations reached head, health returns 200 and CORS matches only the intended frontend.
+- [ ] Check HTTPS, static assets, the public demo notice and the absence of localhost or broken API URLs.
+- [ ] Download and upload `sample_tickets.csv`. Expect 6 valid, 5 open, 1 closed, 2 High, 1 Medium and 2 Low.
+- [ ] Search for T002, filter High, clear filters and export the five open tickets in the documented order.
+- [ ] Upload `tickets_with_errors.csv`. Confirm 8 rejected rows and reopen the earlier result.
+- [ ] Reload both the root and `/dashboard`. Check the history again after a backend restart or deploy.
+- [ ] Record the database expiration date and test a backup before it expires.
 
 ### Troubleshooting
 
@@ -602,8 +694,9 @@ After deploying:
   displayed.
 - All queries go through SQLAlchemy with bound parameters.
 - Error responses never contain stack traces, SQL or file paths. Those go to the server log.
-- In production, only the website's exact address may call the API from a browser, all traffic uses HTTPS, and
-  the database accepts connections only from Render's private network.
+- In production, browsers can read cross-origin responses only from the configured website. CORS does
+  not authenticate callers or stop direct API clients. The public endpoints use HTTPS, and the database
+  accepts connections only from Render's private network by default.
 - Passwords are never in the repository or in error messages. Render supplies the database address.
 - Dependency versions are pinned in `requirements.txt` and `package-lock.json`.
 - Exported Ticket IDs that start with `=`, `+`, `-` or `@` get a leading apostrophe, so that a spreadsheet
@@ -613,8 +706,7 @@ After deploying:
 
 - **There is no authentication, so this is not a secure multi-user system.** On the public demo, every visitor
   sees the same history and can add to it. Upload made-up data only, never real customer information.
-- **Free hosting has limits.** The database expires after 30 days, as described above, and holds 1 GB without
-  backups. The backend sleeps after 15 minutes without visitors and then takes about a minute to wake up.
+- **Free hosting has limits.** The database expires after 30 days and holds 1 GB without managed backups. The backend sleeps after 15 minutes without visitors and then takes about a minute to wake up.
 - **The hosted demo accepts files up to 1 MB**, about 40,000 tickets. Its server has 512 MB of memory, and a
   5 MB file needs over 400 MB of it.
 

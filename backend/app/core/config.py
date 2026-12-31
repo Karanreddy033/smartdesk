@@ -58,7 +58,17 @@ class Settings(BaseSettings):
                     "CORS_ORIGINS must list exact origins such as https://example.com, "
                     "without a path or a wildcard"
                 )
-            if "*" in origin or not parts.netloc:
+            if (
+                not parts.hostname
+                or parts.username is not None
+                or any(char.isspace() or char == "\\" for char in origin)
+                or not origin.isascii()
+            ):
+                raise ValueError("CORS_ORIGINS must list exact origins without credentials")
+            # Parsing the port also rejects malformed and out-of-range values.
+            if parts.port == 0 or parts.netloc.endswith(":"):
+                raise ValueError("CORS_ORIGINS has an invalid port")
+            if "*" in origin:
                 raise ValueError("CORS_ORIGINS must not contain a wildcard")
         return origins
 
@@ -67,7 +77,7 @@ class Settings(BaseSettings):
     def _require_supported_database(cls, value: SecretStr) -> SecretStr:
         try:
             backend = make_url(value.get_secret_value()).get_backend_name()
-        except ArgumentError:
+        except (ArgumentError, ValueError):
             raise ValueError("DATABASE_URL is not a valid database URL") from None
         if backend not in ("sqlite", "postgresql", "postgres"):
             raise ValueError("DATABASE_URL must start with sqlite:// or postgresql://")

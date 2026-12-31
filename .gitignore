@@ -11,7 +11,17 @@ htmlcov/
 backend/data/
 *.db
 *.db-*
+*.sqlite
+*.sqlite-*
 *.sqlite3
+*.sqlite3-*
+*.dump
+*.backup
+*.sql.gz
+*.db.bak
+*.db.gz
+*.pgpass
+.pgpass
 
 # Node
 node_modules/
@@ -22,7 +32,14 @@ coverage/
 # Environment files (the .env.example files are committed)
 .env
 .env.*
+*.env
 !.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+.npmrc
+.pypirc
 
 # Editors, operating systems and logs
 .vscode/

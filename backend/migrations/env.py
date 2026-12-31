@@ -24,6 +24,8 @@ def adopt_existing_tables(connection: Connection) -> None:
     """
     tables = inspect(connection).get_table_names()
     if "imports" in tables and "alembic_version" not in tables:
+        if not {"tickets", "validation_errors"}.issubset(tables):
+            raise RuntimeError("Incomplete SmartDesk schema. Restore a complete backup before upgrading.")
         context.get_context().stamp(context.script, BASELINE_REVISION)
 
 
