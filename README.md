@@ -6,6 +6,12 @@ SmartDesk is a full-stack customer support ticket prioritization system that pro
 validates ticket records, automatically assigns support priorities, and provides an interactive dashboard
 with workload analytics and import history.
 
+**[Open the live demo](https://smartdesk-dthk.onrender.com)** ·
+[API documentation](https://smartdesk-api-dthk.onrender.com/docs)
+
+The demo runs on free hosting that sleeps when idle, so the first visit can take about a minute. Please use
+made-up ticket data only.
+
 ![SmartDesk dashboard with summary cards, prioritized tickets and priority distribution](docs/screenshots/dashboard.jpg)
 
 **Contents**
@@ -534,8 +540,8 @@ next Blueprint sync.
 ### 3. Verify the deployment
 
 1. In the Render Dashboard, open `smartdesk-api`. Its address is at the top of the page. Add `/api/health` to
-   it; the answer should be `{"status":"ok","database":"ok","version":"1.0.0"}`. Add `/docs` for the API
-   documentation.
+   it; the answer should be `{"status":"ok","database":"ok","version":"1.0.0"}`. The address on its own opens the
+   API documentation.
 2. Open `smartdesk`. The address at the top of that page is the **public website**.
 3. Upload `sample_data/sample_tickets.csv` and compare the result with the [example](#example).
 4. Work through the [checklist](#deployment-checklist).

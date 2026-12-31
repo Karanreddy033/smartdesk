@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import sessionmaker
 from starlette.formparsers import MultiPartParser
 
@@ -67,6 +68,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router, prefix="/api")
     app.include_router(imports.router, prefix="/api")
+
+    @app.get("/", include_in_schema=False)
+    def open_documentation() -> RedirectResponse:
+        return RedirectResponse("/docs")
+
     return app
 
 

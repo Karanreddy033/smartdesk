@@ -346,6 +346,12 @@ class TestApplication:
             "version": "1.0.0",
         }
 
+    def test_api_address_opens_the_documentation(self, client: TestClient) -> None:
+        response = client.get("/", follow_redirects=False)
+
+        assert response.status_code == 307
+        assert response.headers["location"] == "/docs"
+
     def test_cors_allows_only_configured_origins(self, client: TestClient) -> None:
         def allowed_origin(origin: str) -> str | None:
             response = client.get("/api/health", headers={"Origin": origin})
